@@ -124,11 +124,12 @@ function fillText() {
   setText('n-clicks', 'Google web search clicks to ' + S.path + ', same ' + (unit === 'day' ? 'daily' : 'weekly') + ' buckets.');
   setText('n-purch', 'Purchases from organic sessions that landed on these ' + S.noun + '. ' + (unit === 'day' ? 'Daily' : 'Weekly') + ' counts are small, so expect noise.');
   setText('h-pages', 'Top ' + S.noun + ' by search clicks');
-  setText('n-top', 'The top 250 ' + S.noun + ' by web-search clicks in this range. Pages with several query-string versions are combined.' +
-    (DATA.yoy ? ' "Last yr" is the same dates shifted back 364 days; "new" means the page had no search clicks then.' : '') + ' Scroll inside the table to see more.');
+  const sortHow = ' Click any column heading to sort; click it again to reverse the order. Sorting applies to the rows listed here.';
+  const sortTop = sortHow + ' Rows marked "new" or "n/a" have nothing to compare with, so they always stay at the bottom when you sort.';
+  const sortConv = sortHow + ' In the sessions change column, rows marked "new" or "n/a" have nothing to compare with and always stay at the bottom; in the purchases change column, "new" and "lost" rows sort by their count.';
+  setText('n-top', 'The top 250 ' + S.noun + ' by web-search clicks in this range. Pages with several query-string versions are combined. "Last yr" is the same dates shifted back 364 days (aligned weekdays); "new" means the page had no clicks or impressions then. Click and impression changes are percentages. Position change is in places, and a negative number means the page moved up.' + sortTop);
   setText('h-converting', S.Noun + ' with the most purchases');
-  setText('n-conv', 'Purchases are credited to the page a session landed on, so they show where the visit started, not necessarily where the buyer decided. Only pages with at least one purchase this year or last year appear, up to 250, and counts per page are small, so read the tail as examples, not a ranking.' + (DATA.yoy ? ' "Last yr" is the same dates shifted back 364 days (aligned weekdays); "new" means no purchases from that page then, and "lost" marks pages that had purchases last year but none now (listed after the pages that have purchases). Sessions here count every channel, not just organic, so they will not match the organic cards above; "n/a" means the page was outside last year\'s top landing pages.' : '') + ' Scroll inside the table to see more.');
-  q('.th-page').forEach((t) => { t.textContent = S.th; });
+  setText('n-conv', 'Purchases are credited to the page a session landed on, so they show where the visit started, not necessarily where the buyer decided. Only pages with at least one purchase this year or last year appear, up to 250, and counts per page are small, so read the tail as examples, not a ranking. "Last yr" is the same dates shifted back 364 days (aligned weekdays). Sessions change is a percentage and purchases change is a count; "new" means nothing last year (the count gained is in brackets), and "lost" marks pages that had purchases last year but none now (listed after the pages that have purchases, with the count lost in brackets). Sessions here count every channel, not just organic, so they will not match the organic cards above; "n/a" means the page was outside last year\'s top landing pages.' + sortConv);
   setText('h-topics', 'Which topics drive traffic and purchases');
   setText('n-topics', 'Organic search sessions and purchases to ' + S.path + ' grouped by topic, using keywords in each page\'s URL. Same dates and view as everything above; the legend shows each topic\'s count and share.');
   setText('def-scope', S.def);
@@ -274,21 +275,65 @@ function drawPies() {
   drawPie(el('pie-purchases'), 'Organic purchases by topic', c.purchases || [], c.purchasesTotal || 0, 'purchases');
 }
 
-function fillTable(bodySel, rows, cols) {
-  const tb = document.querySelector(bodySel);
-  if (!tb) return;
+// ---------- sortable tables ----------
+// Every column is defined once (label, how to show it, what to sort by), and the header row is built from the same
+// definition, so a heading can never drift away from its data. Rows with no comparison value always sort last.
+const SORT = {}; // table id -> { key, dir }; kept when the view or dates change
+
+function sortRows(rows, col, dir) {
+  const isEmpty = (v) => v == null || (typeof v === 'number' && isNaN(v));
+  return rows.map((r, i) => [r, i, col.val(r)]).sort((a, b) => {
+    const ea = isEmpty(a[2]), eb = isEmpty(b[2]);
+    if (ea || eb) return ea === eb ? a[1] - b[1] : ea ? 1 : -1;
+    const c = typeof a[2] === 'string' ? a[2].localeCompare(b[2]) : a[2] - b[2];
+    return c === 0 ? a[1] - b[1] : (dir === 'asc' ? c : -c);
+  }).map((x) => x[0]);
+}
+
+function fillTable(tableId, bodySel, rows, cols) {
+  const table = el(tableId), tb = document.querySelector(bodySel);
+  if (!table || !tb) return;
+  const st = SORT[tableId];
+  const active = st && cols.find((c) => c.key === st.key);
+
+  // header
+  const head = table.tHead || table.createTHead();
+  head.replaceChildren();
+  const hr = document.createElement('tr');
+  cols.forEach((c) => {
+    const th = document.createElement('th');
+    th.className = c.num ? 'num' : 'th-page';
+    th.setAttribute('aria-sort', active && active.key === c.key ? (st.dir === 'asc' ? 'ascending' : 'descending') : 'none');
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'sortbtn';
+    btn.title = 'Sort by ' + c.label.toLowerCase();
+    const lbl = document.createElement('span'); lbl.className = 'lbl'; lbl.textContent = c.label;
+    const arr = document.createElement('span'); arr.className = 'arr'; arr.setAttribute('aria-hidden', 'true');
+    arr.textContent = active && active.key === c.key ? (st.dir === 'asc' ? '\u25B2' : '\u25BC') : '\u2195';
+    btn.append(lbl, arr);
+    btn.addEventListener('click', () => {
+      const cur = SORT[tableId];
+      SORT[tableId] = { key: c.key, dir: cur && cur.key === c.key ? (cur.dir === 'desc' ? 'asc' : 'desc') : (c.num ? 'desc' : 'asc') };
+      fillTable(tableId, bodySel, rows, cols);
+      const wrap = table.closest('.tablewrap'); if (wrap) wrap.scrollTop = 0;
+      const again = table.querySelector('th[aria-sort] .sortbtn[title="' + btn.title + '"]'); if (again) again.focus();
+    });
+    th.appendChild(btn);
+    hr.appendChild(th);
+  });
+  head.appendChild(hr);
+
+  // body
   tb.replaceChildren();
-  rows.forEach((r) => {
+  (active ? sortRows(rows, active, st.dir) : rows).forEach((r) => {
     const tr = document.createElement('tr');
     cols.forEach((c) => {
       const td = document.createElement('td');
       const cls = [];
       if (c.num) cls.push('num');
-      if (c.yoy) cls.push('yoy');
       if (c.tone) { const t = c.tone(r); if (t) cls.push(t); }
       if (cls.length) td.className = cls.join(' ');
-      const v = c.text ? c.text(r) : r[c.key];
-      td.textContent = v == null ? '' : (c.text ? v : c.fmt(v));
+      td.textContent = c.text(r);
       tr.appendChild(td);
     });
     tb.appendChild(tr);
@@ -301,21 +346,35 @@ function render() {
   fillLede();
   drawCharts();
   drawPies();
-  const yoy = !!DATA.yoy;
-  ['tbl-top', 'tbl-conv'].forEach((id) => { const t = el(id); if (t) t.classList.toggle('noyoy', !yoy); });
   const goodBad = (v) => (v > 0 ? 'good' : v < 0 ? 'bad' : 'flat');
-  fillTable('[data-draw="top_rows"]', DATA.topPages || [], [
-    { key: 'label', fmt: String }, { key: 'clicks', num: true, fmt: NUM.int },
-    { key: 'clicks_ly', num: true, yoy: true, fmt: NUM.int },
-    { key: 'change_pct', num: true, yoy: true, text: (r) => (r.change_pct == null ? 'new' : signed(r.change_pct) + '%'), tone: (r) => (r.change_pct == null ? 'flat' : goodBad(r.change_pct)) },
-    { key: 'impressions', num: true, fmt: NUM.int }, { key: 'position', num: true, fmt: NUM.dec1 },
+  const S = SCOPES[DATA.scope] || SCOPES.article;
+  const int = (f) => (r) => (r[f] == null ? 'n/a' : NUM.int(r[f]));
+  const pct = (f, none) => ({
+    text: (r) => (r[f] == null ? (none ? none(r) : 'new') : signed(r[f]) + '%'),
+    tone: (r) => (r[f] == null ? 'flat' : goodBad(r[f])),
+    val: (r) => r[f],
+  });
+  const plain = (key, label, text) => ({ key, label, num: true, text: text || int(key), val: (r) => r[key] });
+  const page = { key: 'label', label: S.th, text: (r) => r.label, val: (r) => (r.label || '').toLowerCase() };
+
+  fillTable('tbl-top', '[data-draw="top_rows"]', DATA.topPages || [], [
+    page,
+    plain('clicks', 'Clicks'), plain('clicks_ly', 'Clicks last yr'), { key: 'change_pct', label: 'Clicks change', num: true, ...pct('change_pct') },
+    plain('impressions', 'Impressions'), plain('impressions_ly', 'Impressions last yr'), { key: 'impressions_change_pct', label: 'Impressions change', num: true, ...pct('impressions_change_pct') },
+    plain('position', 'Avg position', (r) => NUM.dec1(r.position)),
+    plain('position_ly', 'Position last yr', (r) => (r.position_ly == null ? 'n/a' : NUM.dec1(r.position_ly))),
+    { key: 'position_change', label: 'Position change', num: true, val: (r) => r.position_change,
+      text: (r) => (r.position_change == null ? 'new' : signed(r.position_change)),
+      tone: (r) => (r.position_change == null ? 'flat' : r.position_change < 0 ? 'good' : r.position_change > 0 ? 'bad' : 'flat') },
   ]);
-  fillTable('[data-draw="conv_rows"]', DATA.converters || [], [
-    { key: 'label', fmt: String }, { key: 'sessions', num: true, fmt: NUM.int },
-    { key: 'sessions_ly', num: true, yoy: true, text: (r) => (r.sessions_ly == null ? 'n/a' : NUM.int(r.sessions_ly)) },
-    { key: 'purchases', num: true, fmt: NUM.int },
-    { key: 'purchases_ly', num: true, yoy: true, fmt: NUM.int },
-    { key: 'change_abs', num: true, yoy: true, text: (r) => (r.is_new ? 'new' : r.dropped ? 'lost (' + signed(r.change_abs) + ')' : signed(r.change_abs)), tone: (r) => (r.is_new ? 'flat' : goodBad(r.change_abs)) },
+  fillTable('tbl-conv', '[data-draw="conv_rows"]', DATA.converters || [], [
+    page,
+    plain('sessions', 'Sessions'), plain('sessions_ly', 'Sessions last yr'),
+    { key: 'sessions_change_pct', label: 'Sessions change', num: true, ...pct('sessions_change_pct', (r) => (r.sessions_ly == null ? 'n/a' : 'new')) },
+    plain('purchases', 'Purchases'), plain('purchases_ly', 'Purchases last yr'),
+    { key: 'change_abs', label: 'Purchases change', num: true, val: (r) => r.change_abs,
+      text: (r) => (r.is_new ? 'new (' + signed(r.change_abs) + ')' : r.dropped ? 'lost (' + signed(r.change_abs) + ')' : signed(r.change_abs)),
+      tone: (r) => (r.is_new ? 'flat' : goodBad(r.change_abs)) },
   ]);
   document.querySelectorAll('.tablewrap').forEach((t) => { t.scrollTop = 0; });
 }

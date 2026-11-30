@@ -102,8 +102,16 @@ body { margin: 0; background: #f5f7fb; }
 .nfl button:focus-visible, .nfl input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 @media (max-width: 640px) { .nfl .seg { flex-wrap: wrap; } .nfl .seg button { flex: 1 1 auto; } .nfl .dates { flex-wrap: wrap; } }
 
-/* year-over-year columns in the page tables (evergreen view only) */
-.nfl table.grid.noyoy .yoy { display: none !important; }
+/* wide tables: keep the page name pinned on the left while the numbers scroll sideways */
+.nfl table.grid th:first-child, .nfl table.grid td:first-child { min-width: 320px; position: sticky; left: 0; border-right: 1px solid var(--line); }
+.nfl table.grid th:first-child { z-index: 3; }
+.nfl table.grid td:first-child { z-index: 2; background: #fff; }
+/* sortable column headings in the page tables */
+.nfl table.grid th .sortbtn { font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; text-align: inherit; }
+.nfl table.grid th.num .sortbtn { justify-content: flex-end; width: 100%; }
+.nfl table.grid th .sortbtn:hover, .nfl table.grid th[aria-sort="ascending"] .sortbtn, .nfl table.grid th[aria-sort="descending"] .sortbtn { color: var(--navy); }
+.nfl table.grid th .arr { display: inline-block; width: 10px; text-align: center; font-size: 9px; opacity: 0.4; }
+.nfl table.grid th[aria-sort="ascending"] .arr, .nfl table.grid th[aria-sort="descending"] .arr { opacity: 1; }
 .nfl table.grid td.good { color: #1f7a45; font-weight: 600; }
 .nfl table.grid td.bad { color: #c0262d; font-weight: 600; }
 .nfl table.grid td.flat { color: var(--muted); }
